@@ -81,6 +81,14 @@ input[type=range]{width:100%;accent-color:var(--acc);height:28px}
    <p class="small" id="mvH">꿈틀꿈틀은 획이 살아있듯 계속 일렁이고, 스톱모션은 한 프레임씩 다시 그린 것처럼 툭툭 떨려요.</p>
   </section>
   <section>
+   <h2>렌즈 효과</h2>
+   <div class="seg" id="ca"><button data-c="off" aria-pressed="true">색수차 끄기</button><button data-c="ink">글씨만</button><button data-c="all">화면 전체</button></div>
+   <div class="row"><label for="caA">색수차 세기</label><input type="range" id="caA" min="5" max="100" value="40"><output id="caAO"></output></div>
+   <div class="row"><label for="eb">바깥 블러</label><input type="range" id="eb" min="0" max="100" value="0"><output id="ebO"></output></div>
+   <div class="row"><label for="ebR">선명한 영역</label><input type="range" id="ebR" min="10" max="90" value="50"><output id="ebRO"></output></div>
+   <p class="small">색수차는 빨강·파랑이 살짝 어긋나 번지는 렌즈 느낌이에요. 바깥 블러는 가운데는 선명하게 두고 가장자리만 흐려요.</p>
+  </section>
+  <section>
    <h2>사진 손글씨 (선택)</h2>
    <label class="file">🖼 종이에 쓴 글씨 사진<input type="file" id="ifile" accept="image/*"></label>
    <button id="irm" style="display:none">사진 빼기</button>
@@ -111,18 +119,22 @@ const $=id=>document.getElementById(id);
 const cv=$('cv'),ctx=cv.getContext('2d'),bg=$('bg');
 const ink=document.createElement('canvas'),ix=ink.getContext('2d');
 const gl=document.createElement('canvas'),gx=gl.getContext('2d');
-const S={r:[4,5],size:16,press:60,dim:20,glow:35,zoom:100,ypos:0,dur:6,wr:3,thr:45,anim:true,mv:'none',mvA:45,mvS:100,fps:8};
+const mk=()=>{const c=document.createElement('canvas');return[c,c.getContext('2d')]};
+const[fr,fx]=mk(),[ch,chx]=mk(),[bl,blx]=mk(),[sA,sAx]=mk(),[sB,sBx]=mk();
+const S={r:[4,5],size:16,press:60,dim:20,glow:35,zoom:100,ypos:0,dur:6,wr:3,thr:45,anim:true,mv:'none',mvA:45,mvS:100,fps:8,ca:'off',caA:40,eb:0,ebR:50};
 let W=1080,H=1350,strokes=[],hist=[],cur=null,mode='edit',t0=0,busy=false,photo=null,photoSrc=null,result=null,dl=null,hasVideo=false;
 
-function size(){W=1080;H=Math.round(W*S.r[1]/S.r[0]);cv.width=ink.width=W;cv.height=ink.height=H;gl.width=W/8;gl.height=H/8;
+function size(){W=1080;H=Math.round(W*S.r[1]/S.r[0]);cv.width=ink.width=W;cv.height=ink.height=H;gl.width=W/8;gl.height=H/8;fr.width=ch.width=bl.width=W;fr.height=ch.height=bl.height=H;
  $('stage').style.setProperty('--ar',S.r[0]+'/'+S.r[1]);$('stage').style.setProperty('--arn',S.r[0]/S.r[1]);}
 size();
 
 // ---------- settings ----------
-const fmt={size:v=>v+'px',press:v=>v+'%',dim:v=>v+'%',glow:v=>v+'%',zoom:v=>v+'%',ypos:v=>(v>0?'+':'')+v,dur:v=>v+'초',wr:v=>v+'초',thr:v=>v+'%',mvA:v=>v+'%',mvS:v=>(v/100).toFixed(1)+'x'};
+const fmt={size:v=>v+'px',press:v=>v+'%',dim:v=>v+'%',glow:v=>v+'%',zoom:v=>v+'%',ypos:v=>(v>0?'+':'')+v,dur:v=>v+'초',wr:v=>v+'초',thr:v=>v+'%',mvA:v=>v+'%',mvS:v=>(v/100).toFixed(1)+'x',caA:v=>v+'%',eb:v=>v?v+'%':'끔',ebR:v=>v+'%'};
 for(const k in fmt){const el=$(k);el.value=S[k];const show=()=>{S[k]=+el.value;$(k+'O').textContent=fmt[k](S[k]);if(k==='thr'&&photoSrc)makePhoto();save()};el.addEventListener('input',show);}
 function segUI(){for(const x of $('mv').children)x.setAttribute('aria-pressed',x.dataset.v===S.mv);
- for(const x of $('fps').children)x.setAttribute('aria-pressed',+x.dataset.f===S.fps);$('fps').style.display=S.mv==='stop'?'flex':'none'}
+ for(const x of $('fps').children)x.setAttribute('aria-pressed',+x.dataset.f===S.fps);$('fps').style.display=S.mv==='stop'?'flex':'none';
+ for(const x of $('ca').children)x.setAttribute('aria-pressed',x.dataset.c===S.ca)}
+$('ca').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.ca=b.dataset.c;segUI();save()});
 $('mv').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.mv=b.dataset.v;segUI();save()});
 $('fps').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;S.fps=+b.dataset.f;segUI();save()});
 $('anim').addEventListener('change',e=>{S.anim=e.target.checked;save()});
@@ -200,12 +212,33 @@ function drawInk(T,now){motion(now); // T = reveal time in ms of the writing tim
 function drawPhoto(T){if(!photo)return;const z=S.zoom/100,w=W*.86*z,h=w*photo.height/photo.width,x=(W-w)/2,y=(H-h)/2+S.ypos/100*H;
  const p=T===Infinity?1:Math.min(1,T/(S.wr*1000));if(p<=0)return;
  ix.save();if(M.on){const ox=(M.dx+(M.ph?M.ph[0]:0))*W,oy2=(M.dy+(M.ph?M.ph[1]:0))*W;ix.translate(W/2+ox,H/2+oy2);ix.rotate(M.rot);ix.translate(-W/2,-H/2)}ix.beginPath();ix.rect(x,0,w*p,H);ix.clip();ix.globalCompositeOperation='lighten';ix.drawImage(photo,x,y,w,h);ix.restore()}
+// ---------- lens effects ----------
+// chromatic aberration: split src into R/G/B copies, push red outward and blue inward, recombine
+function caLayers(src,dst,op,full){const a=S.caA/100,k=a*.016,o=a*14,z=full?1+a*.045:1; // full frame: overscan so no channel leaves a bare edge
+ for(const[col,sc,dx]of[['#f00',z+k,o],['#0f0',z,0],['#00f',z-k,-o]]){
+  chx.globalCompositeOperation='source-over';chx.fillStyle='#000';chx.fillRect(0,0,W,H);
+  chx.drawImage(src,(W-W*sc)/2+dx,(H-H*sc)/2,W*sc,H*sc);
+  chx.globalCompositeOperation='multiply';chx.fillStyle=col;chx.fillRect(0,0,W,H);
+  dst.globalCompositeOperation=op;dst.drawImage(ch,0,0)}
+ dst.globalCompositeOperation='source-over'}
+// edge blur: cheap blur by down/up-sampling, masked by a radial gradient so the centre stays sharp
+function edgeBlur(){const d=3+S.eb/100*21,a=Math.max(8,Math.round(W/d*2)),b=Math.max(4,Math.round(W/d));
+ if(sA.width!==a){sA.width=a;sA.height=Math.round(a*H/W)}if(sB.width!==b){sB.width=b;sB.height=Math.round(b*H/W)}
+ sAx.drawImage(cv,0,0,sA.width,sA.height);sBx.drawImage(sA,0,0,sB.width,sB.height);
+ sAx.drawImage(sB,0,0,sA.width,sA.height);
+ blx.globalCompositeOperation='source-over';blx.clearRect(0,0,W,H);blx.drawImage(sA,0,0,W,H);
+ const R=Math.hypot(W,H)/2,g=blx.createRadialGradient(W/2,H/2,R*S.ebR/100*.85,W/2,H/2,R*Math.min(1,S.ebR/100*.85+.45));
+ g.addColorStop(0,'rgba(0,0,0,0)');g.addColorStop(1,'rgba(0,0,0,1)');
+ blx.globalCompositeOperation='destination-in';blx.fillStyle=g;blx.fillRect(0,0,W,H);
+ ctx.drawImage(bl,0,0)}
 function frame(now){
  let T=Infinity;if(mode==='anim'){const e=now-t0;T=S.anim?e:Infinity;if(!busy&&e>S.dur*1000)mode='edit'}
  drawBg(now);drawInk(T,now);
- ctx.globalCompositeOperation='screen';ctx.drawImage(ink,0,0); // black disappears, white ink stays
+ if(S.ca==='ink')caLayers(ink,ctx,'screen');else{ctx.globalCompositeOperation='screen';ctx.drawImage(ink,0,0)} // black disappears, white ink stays
  if(S.glow){gx.clearRect(0,0,gl.width,gl.height);gx.drawImage(ink,0,0,gl.width,gl.height);ctx.globalAlpha=S.glow/100;ctx.drawImage(gl,0,0,W,H);ctx.drawImage(gl,-W*.01,-H*.01,W*1.02,H*1.02)}
  ctx.globalAlpha=1;ctx.globalCompositeOperation='source-over';
+ if(S.eb>0)edgeBlur();
+ if(S.ca==='all'){fx.drawImage(cv,0,0);ctx.fillStyle='#000';ctx.fillRect(0,0,W,H);caLayers(fr,ctx,'lighter',true)}
  if(busy){$('prog').firstChild.style.width=Math.min(100,(now-t0)/(S.dur*10))+'%'}
  requestAnimationFrame(frame)}
 requestAnimationFrame(frame);
